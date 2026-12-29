@@ -162,11 +162,9 @@ parts:
     - zlib1g-dev
     source: https://download.makemkv.com/download/makemkv-oss-x.xx.x.tar.gz
     override-pull: |
-      BIN_VERSION="$("$SNAPCRAFT_PROJECT_DIR/snap/local/latest-version" bin)"
-      OSS_VERSION="$("$SNAPCRAFT_PROJECT_DIR/snap/local/latest-version" oss)"
+      . "$SNAPCRAFT_PROJECT_DIR/snap/local/upstream-versions"
       echo "Setting snap version to '$BIN_VERSION' (makemkv-oss $OSS_VERSION)"
       craftctl set version="$BIN_VERSION"
-      echo "$BIN_VERSION" > "$SNAPCRAFT_PROJECT_DIR/version"
 
       curl --fail --silent --show-error --location --output "$SNAPCRAFT_PROJECT_DIR/makemkv-oss.tar.gz" \
         "https://download.makemkv.com/download/makemkv-oss-$OSS_VERSION.tar.gz"
@@ -202,7 +200,6 @@ parts:
     - -bin/ffprobe
     - -lib/$SNAPCRAFT_ARCH_TRIPLET/libfdisk.so*
     - -sbin
-    - -version
 
   makemkv-bin:
     after: [makemkv-oss]
@@ -212,8 +209,9 @@ parts:
     source: https://download.makemkv.com/download/makemkv-bin-x.xx.x.tar.gz
     override-pull: ''
     override-build: |
+      . "$SNAPCRAFT_PROJECT_DIR/snap/local/upstream-versions"
       curl --fail --silent --show-error --location --output makemkv-bin.tar.gz \
-        "https://download.makemkv.com/download/makemkv-bin-$(cat "$SNAPCRAFT_PROJECT_DIR/version").tar.gz"
+        "https://download.makemkv.com/download/makemkv-bin-$BIN_VERSION.tar.gz"
       tar xzf makemkv-bin.tar.gz --strip-components=1
       mkdir -p tmp && touch tmp/eula_accepted
 

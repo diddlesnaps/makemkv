@@ -1,0 +1,3 @@
+# MakeMKV versions this snap builds. track-upstream.yml updates them.
+BIN_VERSION=2.1.0
+OSS_VERSION=2.1.1

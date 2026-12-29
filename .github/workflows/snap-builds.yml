@@ -1,0 +1,89 @@
+name: Snap Builds
+
+# Builds the snap for every architecture, runs the store's review tools on it,
+# and checks that the packaged MakeMKV starts. Nothing goes to the store here:
+# publish.yml releases the snaps this produced once a run on master passes.
+#
+# Also run by track-upstream.yml (workflow_dispatch) and security-rebuild.yml
+# (workflow_call).
+
+on:
+  push:
+    branches: [ master ]
+    paths-ignore: [ "**.md" ]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit to build"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          # There is no 32-bit ARM runner, so this one is emulated and slow.
+          - arch: armhf
+            runner: ubuntu-24.04
+            emulated: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: canonical/setup-lxd@v1
+        if: ${{ !matrix.emulated }}
+
+      - name: Build
+        id: native
+        if: ${{ !matrix.emulated }}
+        env:
+          # Adds the package list that the security notices check reads.
+          SNAPCRAFT_BUILD_INFO: "1"
+        run: |
+          sudo snap install snapcraft --classic
+          snapcraft pack
+          echo "snap=$(ls -- *.snap)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+        if: ${{ matrix.emulated }}
+
+      - name: Build (emulated)
+        id: emulated
+        if: ${{ matrix.emulated }}
+        uses: diddlesnaps/snapcraft-multiarch-action@v1
+        with:
+          architecture: ${{ matrix.arch }}
+
+      # publish.yml and security-rebuild.yml upload exactly these files to the
+      # store, so what gets published is what was tested.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: makemkv-snap-${{ matrix.arch }}
+          path: ${{ steps.native.outputs.snap || steps.emulated.outputs.snap }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: diddlesnaps/snapcraft-review-tools-action@v1
+        with:
+          snap: ${{ steps.native.outputs.snap || steps.emulated.outputs.snap }}
+          plugs: ./declarations/plugs.json
+
+      - name: Smoke test
+        if: ${{ !matrix.emulated }}
+        env:
+          SNAP_FILE: ${{ steps.native.outputs.snap }}
+        run: .github/tests/smoke-test.sh "$SNAP_FILE"

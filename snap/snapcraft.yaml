@@ -36,15 +36,15 @@ plugs:
     interface: optical-drive
     write: true
   gtk-3-themes:
-    default-provider: gtk-common-themes:gtk-3-themes
+    default-provider: gtk-common-themes
     interface: content
     target: $SNAP/data-dir/themes
   sound-themes:
-    default-provider: gtk-common-themes:sound-themes
+    default-provider: gtk-common-themes
     interface: content
     target: $SNAP/data-dir/sounds
   icon-themes:
-    default-provider: gtk-common-themes:icon-themes
+    default-provider: gtk-common-themes
     interface: content
     target: $SNAP/data-dir/icons
   shared-memory:

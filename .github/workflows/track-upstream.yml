@@ -1,0 +1,62 @@
+name: Track Upstream
+
+# Every six hours, compares snap/local/upstream-versions with the newest
+# MakeMKV for Linux. When there is a newer one, commits the new versions to
+# master and starts Snap Builds there: pushes made with the workflow token
+# don't start workflows by themselves, but a workflow_dispatch does. When that
+# passes, publish.yml releases it to stable. A failed build releases nothing.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: track-upstream
+  cancel-in-progress: false
+
+jobs:
+  track:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+
+      - name: Compare with upstream
+        id: compare
+        run: |
+          . snap/local/upstream-versions
+          # Separate assignments, so a failed lookup fails the step.
+          new_bin="$(snap/local/latest-version bin)"
+          new_oss="$(snap/local/latest-version oss)"
+          newest() { printf '%s\n' "$@" | sort -V | tail -n1; }
+          # Never go backwards if the page lists an older version.
+          new_bin="$(newest "$BIN_VERSION" "$new_bin")"
+          new_oss="$(newest "$OSS_VERSION" "$new_oss")"
+          echo "bin: $BIN_VERSION -> $new_bin, oss: $OSS_VERSION -> $new_oss"
+          if [[ "$new_bin" == "$BIN_VERSION" && "$new_oss" == "$OSS_VERSION" ]]; then
+            echo "Up to date."
+            exit 0
+          fi
+          sed -i "s/^BIN_VERSION=.*/BIN_VERSION=$new_bin/; s/^OSS_VERSION=.*/OSS_VERSION=$new_oss/" snap/local/upstream-versions
+          {
+            echo "changed=true"
+            echo "title=Update MakeMKV to $new_bin (makemkv-oss $new_oss)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Commit and build
+        if: steps.compare.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.compare.outputs.title }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "$TITLE"
+          git push origin HEAD:master
+          gh workflow run snap-builds.yml --repo "$GITHUB_REPOSITORY" --ref master

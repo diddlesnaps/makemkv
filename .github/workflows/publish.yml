@@ -1,0 +1,74 @@
+name: Publish
+
+# Chained off "Snap Builds" via workflow_run, so this only fires once
+# that workflow has passed on master for every architecture: built, reviewed,
+# and smoke-tested. It then releases the snaps that run built (its artifacts,
+# not a fresh build) straight to stable. There is no separate candidate step:
+# the smoke test is the gate.
+on:
+  workflow_run:
+    workflows: ["Snap Builds"]
+    types: [completed]
+    branches: [master]
+
+# Store publishing is OFF until the repository variable
+# MAKEMKV_STORE_PUBLISH is set to true.
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # The event and repository checks matter: a PR from a fork whose branch
+    # happens to be called "master" also has head_branch == 'master', and its
+    # artifacts must never reach the store. workflow_dispatch is how
+    # track-upstream.yml builds the version bumps it commits to master (only
+    # people and workflows with write access can dispatch).
+    if: >
+      vars.MAKEMKV_STORE_PUBLISH == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event) &&
+      github.event.workflow_run.head_branch == 'master' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    steps:
+      - name: Download the tested snaps
+        uses: actions/download-artifact@v8
+        with:
+          pattern: makemkv-snap-*
+          merge-multiple: true
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Install snapcraft
+        run: sudo snap install snapcraft --classic
+
+      - name: Release to stable
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          {
+            echo "## Released to stable"
+            echo
+            echo "From [Snap Builds](${RUN_URL})."
+            echo
+            echo "| Snap | Revision |"
+            echo "|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for snap in *.snap; do
+            # Not "latest/stable": a `snapcraft export-login` macaroon's
+            # channel grant is the bare risk levels (stable/candidate/beta/
+            # edge), so the store rejects the track-prefixed form with
+            # invalid-channel-permission.
+            output="$(snapcraft upload "$snap" --release=stable)"
+            echo "$output"
+            revision="$(grep -Po 'Revision \K[0-9]+' <<< "$output")"
+            [[ -n "$revision" ]] || { echo "Could not parse a revision from 'snapcraft upload' for $snap"; exit 1; }
+            echo "| ${snap} | ${revision} |" >> "$GITHUB_STEP_SUMMARY"
+          done

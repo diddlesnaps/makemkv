@@ -1,0 +1,20 @@
+#!/bin/sh -e
+# Print the newest MakeMKV for Linux version of one source package.
+# usage: latest-version bin|oss
+#
+# The two packages are released separately (bin 2.1.0 went with oss 2.1.1), so
+# ask for each. Exits with an error rather than printing an empty version.
+case "$1" in bin|oss) ;; *) echo "usage: $0 bin|oss" >&2; exit 2 ;; esac
+
+PAGE="$(curl --fail --silent --show-error --location --retry 3 \
+  'https://forum.makemkv.com/forum/viewtopic.php?f=3&t=224')"
+VERSION="$(printf '%s\n' "$PAGE" \
+  | grep -oE "/download/makemkv-$1-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz" \
+  | head -n1 \
+  | sed -E 's|.*-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz|\1|')"
+
+if [ -z "$VERSION" ]; then
+  echo "No makemkv-$1 download link found; has the MakeMKV forum page changed?" >&2
+  exit 1
+fi
+echo "$VERSION"

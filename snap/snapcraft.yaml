@@ -36,15 +36,15 @@ plugs:
     interface: optical-drive
     write: true
   gtk-3-themes:
-    default-provider: gtk-common-themes:gtk-3-themes
+    default-provider: gtk-common-themes
     interface: content
     target: $SNAP/data-dir/themes
   sound-themes:
-    default-provider: gtk-common-themes:sound-themes
+    default-provider: gtk-common-themes
     interface: content
     target: $SNAP/data-dir/sounds
   icon-themes:
-    default-provider: gtk-common-themes:icon-themes
+    default-provider: gtk-common-themes
     interface: content
     target: $SNAP/data-dir/icons
   shared-memory:
@@ -160,19 +160,16 @@ parts:
     - qtbase5-dev
     - tar
     - zlib1g-dev
-    source: https://www.makemkv.com/download/makemkv-oss-x.xx.x.tar.gz
+    source: https://download.makemkv.com/download/makemkv-oss-x.xx.x.tar.gz
     override-pull: |
-      VERSION="$(curl --silent --show-error --location \
-        'https://www.makemkv.com/forum/viewtopic.php?f=3&t=224' \
-        | grep -E 'https?://www.makemkv.com/download/makemkv-bin-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz' \
-        | head -n1 | sed -E -e \
-          's|^.*\"https?://www.makemkv.com/download/makemkv-bin-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz\".*|\1|')"
-      echo "Setting snap version to '$VERSION'"
-      craftctl set version="$VERSION"
-      echo "$VERSION" > "$SNAPCRAFT_PROJECT_DIR/version"
+      . "$SNAPCRAFT_PROJECT_DIR/snap/local/upstream-versions"
+      echo "Setting snap version to '$BIN_VERSION' (makemkv-oss $OSS_VERSION)"
+      craftctl set version="$BIN_VERSION"
 
-      curl --silent --show-error --location "https://www.makemkv.com/download/makemkv-oss-$VERSION.tar.gz" | tar xz --strip-components=1
-      patch -Np1 -i "$SNAPCRAFT_PROJECT_DIR/patches/patch.diff"
+      curl --fail --silent --show-error --location --output "$SNAPCRAFT_PROJECT_DIR/makemkv-oss.tar.gz" \
+        "https://download.makemkv.com/download/makemkv-oss-$OSS_VERSION.tar.gz"
+      tar xzf "$SNAPCRAFT_PROJECT_DIR/makemkv-oss.tar.gz" --strip-components=1
+      rm "$SNAPCRAFT_PROJECT_DIR/makemkv-oss.tar.gz"
     override-build: |
       sed -i 's|Icon=.*|Icon=/usr/share/icons/hicolor/256x256/apps/makemkv.png|' makemkvgui/share/makemkv.desktop
       craftctl default
@@ -203,23 +200,25 @@ parts:
     - -bin/ffprobe
     - -lib/$SNAPCRAFT_ARCH_TRIPLET/libfdisk.so*
     - -sbin
-    - -version
 
   makemkv-bin:
     after: [makemkv-oss]
     plugin: make
     build-packages:
     - openjdk-18-jre-headless # used to work out the right symlink dir in `override-build`
-    - execstack
-    source: https://www.makemkv.com/download/makemkv-bin-x.xx.x.tar.gz
+    source: https://download.makemkv.com/download/makemkv-bin-x.xx.x.tar.gz
     override-pull: ''
     override-build: |
-      curl --silent --show-error --location "https://www.makemkv.com/download/makemkv-bin-$(cat "$SNAPCRAFT_PROJECT_DIR/version").tar.gz" | tar xz --strip-components=1
-      mkdir tmp && touch tmp/eula_accepted
-      execstack -c bin/amd64/makemkvcon
-      execstack -c bin/i386/makemkvcon
+      . "$SNAPCRAFT_PROJECT_DIR/snap/local/upstream-versions"
+      curl --fail --silent --show-error --location --output makemkv-bin.tar.gz \
+        "https://download.makemkv.com/download/makemkv-bin-$BIN_VERSION.tar.gz"
+      tar xzf makemkv-bin.tar.gz --strip-components=1
+      mkdir -p tmp && touch tmp/eula_accepted
 
       craftctl default
+
+      # The EULA allows repackaging if the program files and the license stay unchanged.
+      install -D -m 644 src/eula_en_linux.txt "$SNAPCRAFT_PART_INSTALL/usr/share/doc/makemkv/copyright"
 
       JDK=$(find /usr/lib/jvm -type d -name "java-18-openjdk-*" | head -n1 | xargs basename)
       JDKBIN=../lib/jvm/$JDK/bin

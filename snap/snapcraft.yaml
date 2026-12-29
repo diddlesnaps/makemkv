@@ -50,6 +50,15 @@ plugs:
   shared-memory:
     private: true
 
+slots:
+  # Lets other snaps run makemkvcon under their own confinement. The content
+  # name carries the base because the consumer has to use the same one.
+  makemkv-cli:
+    interface: content
+    content: makemkv-cli-core22
+    read:
+    - $SNAP
+
 hooks:
   install:
     command-chain: [bin/desktop-launch]
